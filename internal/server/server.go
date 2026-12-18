@@ -58,11 +58,11 @@ func publicPage(r *http.Request) bool {
 	return p == "/" || p == "/studio" || (strings.HasPrefix(p, "/overlay/") && strings.Count(p, "/") == 2)
 }
 
-// auth lets the game PC itself through; other machines need an allowed IP (when a list is set) and the API token,
-// or for overlays the overlay key.
+// auth lets the game PC itself through; other machines need an allowed IP (when a list is set) and the API token
+// (header, or ?token=), or for overlays the overlay key.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isLoopback(r) && !publicPage(r) {
+		if !isLocal(r) && !publicPage(r) {
 			host, _, _ := net.SplitHostPort(r.RemoteAddr)
 			cfg := s.cfg.Get()
 			if len(cfg.AllowedIPs) > 0 && !slices.Contains(cfg.AllowedIPs, host) {
@@ -70,7 +70,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				return
 			}
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !overlayKeyOK(r, cfg) && (!ok || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.APIToken)) != 1) {
+			if !ok {
+				token = r.URL.Query().Get("token") // for callers that can't set headers; LAN only
+			}
+			if !overlayKeyOK(r, cfg) && (token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.APIToken)) != 1) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"sc-telemetry-bridge/internal/config"
 )
@@ -19,7 +21,7 @@ var indexHTML []byte
 // localOnly keeps settings on the game PC: the bot's token must not be able to widen what it may do.
 func localOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !isLoopback(r) {
+		if !isLocal(r) {
 			http.Error(w, "settings can only be changed on the game PC", http.StatusForbidden)
 			return
 		}
@@ -27,10 +29,35 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func isLoopback(r *http.Request) bool {
+// isLocal: the request comes from this PC, through localhost or one of its own addresses (a LAN host can't
+// fake those and still get a reply).
+func isLocal(r *http.Request) bool {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return ip != nil && (ip.IsLoopback() || slices.ContainsFunc(ownIPs(), ip.Equal))
+}
+
+var ownCache struct {
+	sync.Mutex
+	ips []net.IP
+	at  time.Time
+}
+
+// ownIPs lists this PC's addresses, refreshed every 30s (looking them up is slow on Windows).
+func ownIPs() []net.IP {
+	ownCache.Lock()
+	defer ownCache.Unlock()
+	if time.Since(ownCache.at) > 30*time.Second {
+		ownCache.ips = ownCache.ips[:0]
+		addrs, _ := net.InterfaceAddrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				ownCache.ips = append(ownCache.ips, n.IP)
+			}
+		}
+		ownCache.at = time.Now()
+	}
+	return ownCache.ips
 }
 
 type configView struct {

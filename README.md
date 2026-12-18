@@ -73,8 +73,9 @@ not in the game or a menu is open, and the game itself refuses ones that make no
 
 ## PenguinTwitchBot
 
-Use the **ExternalApi** sub-action. In every request, add the header
-`Authorization: Bearer <your API token>`. The bot puts the reply text into chat as-is.
+Use the **ExternalApi** sub-action. The **Copy** buttons give URLs with the token in them
+(`?token=…`), so they work as-is; or leave it out of the URL and send the header
+`Authorization: Bearer <your API token>`. Either way, keep the bridge off the internet. The bot puts the reply text into chat as-is.
 Replace `192.168.1.50` below with the game PC's address (shown in **For the bot**).
 
 ### `!location`
@@ -113,7 +114,8 @@ For a one-off, `/api/text?t=<URL-encoded template>` works too.
 
 ### `!gear`
 
-Tick `v_toggle_landing_system` in **Viewer actions** (label it e.g. `Landing gear`, cooldown 60), then:
+Tick `v_toggle_landing_system` in **Viewer actions** (label it e.g. `Landing gear`, cooldown 60), press its
+**Copy URL** and paste that into the ExternalApi sub-action with method **POST**:
 
 | Field  | Value |
 |--------|-------|
@@ -134,7 +136,7 @@ Same again with `toggleEquipHelmet`, `toggle_flashlight`, `emote_wave`, `emote_d
 
 ## HTTP API
 
-The game PC itself needs no token; any other machine needs `Authorization: Bearer <token>`
+The game PC itself (localhost or its own LAN address) needs no token; any other machine needs the token, as `Authorization: Bearer <token>` or `?token=<token>`
 (and, if **Allowed IPs** is set, one of those addresses).
 
 | Endpoint | What |

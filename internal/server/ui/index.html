@@ -81,7 +81,7 @@ pre { max-height:400px; overflow:auto; background:var(--bg); padding:10px; borde
     <ul id="events" class="events"><li class="dim">Waiting for something to happen…</li></ul>
   </section>
 
-  <section>
+  <section class="wide">
     <h2>Viewer actions</h2>
     <div id="kill" class="switch">
       <input type="checkbox" id="actionsEnabled">
@@ -97,7 +97,7 @@ pre { max-height:400px; overflow:auto; background:var(--bg); padding:10px; borde
 
   <section>
     <h2>For the bot</h2>
-    <p class="dim">PenguinTwitchBot ExternalApi URLs. Send the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+    <p class="dim">PenguinTwitchBot ExternalApi URLs. <b>Copy</b> includes the token (<code>?token=</code>); or send the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
     <div class="urls" id="urls"></div>
     <div id="tokenBox">
       <div class="row"><label>API token</label><code id="token" class="mono">••••••••</code></div>
@@ -268,7 +268,16 @@ function actionRow(a) {
   const name = el('td', {}, el('span', { className: 'mono', textContent: a.name }));
   if (RISKY.test(a.name)) name.append(el('span', { className: 'risky', textContent: 'risky' }));
   if (!a.available) name.append(el('span', { className: 'dim', textContent: ' (not offered now)' }));
-  return el('tr', {}, el('td', {}, on), name, el('td', {}, label), el('td', {}, cd), el('td', {}, hold), el('td', {}, test));
+  const cells = [test];
+  if (local) {
+    const cp = el('button', { textContent: 'Copy URL', title: 'For the bot: ExternalApi, method POST' });
+    cp.onclick = () => {
+      copy(withToken(botBase() + '/api/actions/' + encodeURIComponent(a.name) + '?format=text'),
+        on.checked ? 'Copied: set the bot\'s method to POST' : 'Copied (method POST). Tick it too, or the bot gets "That action isn\'t available."');
+    };
+    cells.push(' ', cp);
+  }
+  return el('tr', {}, el('td', {}, on), name, el('td', {}, label), el('td', {}, cd), el('td', {}, hold), el('td', { style: 'white-space:nowrap' }, ...cells));
 }
 
 $('actionsEnabled').onchange = async e => {
@@ -278,12 +287,12 @@ $('actionsEnabled').onchange = async e => {
 };
 
 function renderConfig() {
-  const host = (localStorage.getItem('addr') || cfg.lanAddresses[0] || location.hostname) + ':' + cfg.port;
+  const host = botBase().slice(7);
   const urls = [['!location', 'GET', '/api/text/location'], ['!ship', 'GET', '/api/text/ship'], ['!qt', 'GET', '/api/text/qt'],
     ['action', 'POST', '/api/actions/<name>?format=text'], ['status', 'GET', '/api/status']];
   $('urls').replaceChildren(...urls.map(([n, m, p]) => {
     const u = 'http://' + host + p;
-    const b = el('button', { textContent: 'Copy' }); b.onclick = () => copy(u);
+    const b = el('button', { textContent: 'Copy' }); b.onclick = () => copy(withToken(u));
     return el('div', {}, el('span', { className: 'dim', textContent: n, style: 'min-width:70px' }), el('code', { textContent: m + ' ' + u }), b);
   }));
   for (const k of ['gameAddress', 'bind', 'port']) $(k).value = cfg[k];
@@ -293,7 +302,27 @@ function renderConfig() {
   if ($('showToken').dataset.on) $('token').textContent = cfg.apiToken;
 }
 
-function copy(text) { navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast(text)); }
+// botBase is http://<game PC LAN address>:<port>, as the stream PC reaches it.
+function botBase() { return 'http://' + (localStorage.getItem('addr') || cfg.lanAddresses[0] || location.hostname) + ':' + cfg.port; }
+
+// withToken adds the API token to a URL, for callers that can't send the Authorization header.
+function withToken(u) { return u + (u.includes('?') ? '&' : '?') + 'token=' + cfg.apiToken; }
+
+// copy works on plain-http LAN addresses too, where navigator.clipboard is missing.
+function copy(text, msg = 'Copied') {
+  const done = () => toast(msg);
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, () => legacyCopy(text) && done()); return; }
+  if (legacyCopy(text)) done(); else prompt('Copy this:', text);
+}
+function legacyCopy(text) {
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  t.remove();
+  return ok;
+}
 
 $('showToken').onclick = () => {
   const on = !$('showToken').dataset.on;

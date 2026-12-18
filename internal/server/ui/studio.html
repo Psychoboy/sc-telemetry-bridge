@@ -113,7 +113,7 @@ td.val { overflow-wrap:anywhere; max-width:260px; }
 
     <section style="margin-top:16px">
       <h2>Chat texts</h2>
-      <p class="dim">Plain-text replies for the bot at <code>/api/text/&lt;name&gt;</code>. A custom text with a built-in's name replaces it.</p>
+      <p class="dim">Plain-text replies for the bot at <code>/api/text/&lt;name&gt;</code>; <b>Copy URL</b> includes the token. A custom text with a built-in's name replaces it.</p>
       <div id="texts" class="list"></div>
       <h3>Add or change a custom text</h3>
       <div class="row"><input type="text" id="tName" placeholder="name, e.g. cash" style="max-width:160px"><input type="text" id="tTpl" class="tpl" placeholder="{actor.state.uec_balance|num} aUEC"><button id="tSave" class="primary">Save</button></div>
@@ -167,7 +167,21 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500);
 }
 
-function copy(text) { navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => prompt('Copy this:', text)); }
+// copy works on plain-http LAN addresses too, where navigator.clipboard is missing.
+function copy(text, msg = 'Copied') {
+  const done = () => toast(msg);
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, () => legacyCopy(text) && done()); return; }
+  if (legacyCopy(text)) done(); else prompt('Copy this:', text);
+}
+function legacyCopy(text) {
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  t.remove();
+  return ok;
+}
 
 const host = () => ($('addr').value || location.hostname) + ':' + cfg.port;
 const obsUrl = name => 'http://' + host() + '/overlay/' + name + '?key=' + cfg.overlayKey;
@@ -313,7 +327,7 @@ async function loadTexts() {
   $('texts').replaceChildren(...list.map(t => {
     const url = 'http://' + host() + '/api/text/' + t.name;
     const kids = [el('span', { className: 'name mono', textContent: t.name }), el('code', { textContent: t.text, title: t.template || 'built-in' }),
-      el('button', { textContent: 'Copy URL', onclick: () => copy(url) })];
+      el('button', { textContent: 'Copy URL', onclick: () => copy(url + '?token=' + cfg.apiToken) })];
     if (t.custom && local) {
       kids.push(el('button', { textContent: 'Edit', onclick: () => { $('tName').value = t.name; $('tTpl').value = t.template; $('tTpl').focus(); } }));
       kids.push(el('button', { textContent: 'Delete', className: 'danger', onclick: async () => { await patch({ texts: { [t.name]: '' } }); loadTexts(); } }));

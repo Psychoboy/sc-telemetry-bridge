@@ -11,7 +11,7 @@ PenguinTwitchBot (stream PC) calls it with its ExternalApi sub-action. Never exp
 - Viewer actions: on, but only ever run when the API is called. Per-action allowlist, cooldown,
   optional hold_ms, global kill switch, in-game/not-in-menu guard. Game status returned as JSON.
 - Protos vendored from `cig-oss/starcitizen-sdk` per game release (no backward-compat guarantee).
-- Git: user adds it later.
+- Git: repo set up by the user (2026-12-18). Commit only when asked.
 
 ## Phases
 1. [x] Skeleton: Go module, vendored protos + generated code, config file, telemetry client

@@ -2,6 +2,7 @@
 # Regenerates Go code from the vendored protos. Run after copying protos from a new SDK release.
 set -euo pipefail
 cd "$(dirname "$0")"
+export PATH="$HOME/.local/go/bin:$HOME/go/bin:$HOME/.local/protoc/bin:$PATH"
 M="Msc/game/telemetry/v1/api.proto=sc-telemetry-bridge/internal/pb;pb,Msc/game/telemetry/v1/types.proto=sc-telemetry-bridge/internal/pb;pb"
 mkdir -p internal/pb
 protoc -I proto \

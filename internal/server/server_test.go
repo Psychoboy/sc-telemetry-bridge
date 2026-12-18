@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -103,6 +104,20 @@ func TestAuth(t *testing.T) {
 	}
 	if code, _ := get(h, "/api/status", lan, token); code != 200 {
 		t.Errorf("token = %d, want 200", code)
+	}
+	if code, _ := get(h, "/api/text/ship?token="+token, lan, ""); code != 200 {
+		t.Errorf("token in URL = %d, want 200", code)
+	}
+	if code, _ := get(h, "/api/text/ship?token=wrong", lan, ""); code != 401 {
+		t.Errorf("wrong token in URL = %d, want 401", code)
+	}
+	if code, _ := get(h, "/api/config?token="+token, lan, ""); code != 403 {
+		t.Errorf("token in URL opened settings: %d, want 403", code)
+	}
+	if own := lanAddresses(); len(own) > 0 {
+		if code, _ := get(h, "/api/status", net.JoinHostPort(own[0], "5000"), ""); code != 200 {
+			t.Errorf("own address %s without token = %d, want 200", own[0], code)
+		}
 	}
 	_ = cfg.Update(func(c *config.Config) { c.AllowedIPs = []string{"192.168.1.10"} })
 	if code, _ := get(h, "/api/status", lan, token); code != 403 {
