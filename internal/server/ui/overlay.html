@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overlay</title>
+<style>
+html, body { margin:0; background:transparent; overflow:hidden; }
+#box { display:inline-flex; flex-direction:column; gap:.15em; line-height:1.25; transition:opacity .4s; box-sizing:border-box; }
+#box.hidden { opacity:0; }
+body.right { text-align:right; } body.center { text-align:center; }
+.line:empty { display:none; }
+#alerts { display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+body.right #alerts { align-items:flex-end; } body.center #alerts { align-items:center; }
+.alert { animation:in .45s ease-out both; }
+.alert.out { animation:out .45s ease-in both; }
+@keyframes in { from { opacity:0; transform:translateY(-12px); } to { opacity:1; transform:none; } }
+@keyframes out { to { opacity:0; transform:translateY(-12px); } }
+</style>
+<style id="custom"></style>
+</head>
+<body>
+<div id="box" class="hidden"></div>
+<div id="alerts"></div>
+<script>
+const params = new URLSearchParams(location.search);
+const name = decodeURIComponent(location.pathname.split('/')[2] || '');
+const key = params.get('key') || '';
+const demo = params.has('demo');
+const q = key ? '?key=' + encodeURIComponent(key) : '';
+const box = document.getElementById('box'), alerts = document.getElementById('alerts');
+let data = null, styleKey = '', streaming = false;
+
+function applyStyle(s, targets) {
+  const css = {
+    fontFamily: s.font || "'Segoe UI', system-ui, sans-serif",
+    fontSize: (s.size || 28) + 'px',
+    color: s.color || '#ffffff',
+    background: s.background ?? 'rgba(10,14,20,0.6)',
+    padding: (s.padding ?? 12) + 'px ' + Math.round((s.padding ?? 12) * 1.4) + 'px',
+    borderRadius: (s.radius ?? 8) + 'px',
+    textShadow: s.shadow ? '0 2px 4px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.9)' : 'none',
+  };
+  for (const t of targets) Object.assign(t.style, css);
+}
+
+function setStyle(s) {
+  const k = JSON.stringify(s);
+  if (k === styleKey) return;
+  styleKey = k;
+  document.body.className = s.align || 'left';
+  document.getElementById('custom').textContent = s.css || '';
+  applyStyle(s, [box, ...alerts.children]);
+}
+
+function render(d) {
+  setStyle(d.style || {});
+  if (d.kind !== 'text') { box.hidden = true; return; }
+  box.hidden = false;
+  box.classList.toggle('hidden', !d.visible || !d.lines.some(Boolean));
+  while (box.children.length > d.lines.length) box.lastChild.remove();
+  d.lines.forEach((text, i) => {
+    let line = box.children[i];
+    if (!line) { line = document.createElement('div'); line.className = 'line line-' + (i + 1); box.append(line); }
+    if (line.textContent !== text) line.textContent = text;
+  });
+}
+
+function showAlert(e) {
+  if (!demo && data.events && data.events.length && !data.events.includes(e.type)) return;
+  const a = document.createElement('div');
+  a.className = 'alert alert-' + e.type;
+  a.textContent = e.text;
+  applyStyle(data.style || {}, [a]);
+  alerts.prepend(a);
+  while (alerts.children.length > 4) alerts.lastChild.remove();
+  const ms = (data.seconds || 6) * 1000;
+  setTimeout(() => { a.classList.add('out'); setTimeout(() => a.remove(), 500); }, ms);
+}
+
+async function stream(after) {
+  if (streaming) return;
+  streaming = true;
+  let last = after;
+  for (;;) {
+    try {
+      const r = await fetch('/api/events' + q, { headers: { 'Last-Event-ID': String(last) } });
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const line = buf.slice(0, i).split('\n').find(l => l.startsWith('data: '));
+          buf = buf.slice(i + 2);
+          if (line) { const e = JSON.parse(line.slice(6)); last = e.id; showAlert(e); }
+        }
+      }
+    } catch {}
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+const samples = ['Quantum jump to ArcCorp, ETA 42s!', 'Now at Area18, ArcCorp.', 'CrimeStat 1!', 'Boarded the Drake Cutlass Black.'];
+let sample = 0;
+
+async function tick() {
+  try {
+    const r = await fetch('/overlay/' + encodeURIComponent(name) + '/data' + q, { cache: 'no-store' });
+    if (r.ok) {
+      const first = !data;
+      data = await r.json();
+      render(data);
+      if (data.kind === 'alerts' && first) {
+        if (!demo) stream(data.lastEvent);
+        else {
+          const next = () => { showAlert({ type: 'demo', text: samples[sample++ % samples.length] }); setTimeout(next, ((data.seconds || 6) + 1) * 1000); };
+          next();
+        }
+      }
+    } else if (r.status === 404) {
+      box.hidden = true;
+    }
+  } catch {}
+  setTimeout(tick, data && data.kind === 'alerts' ? 2000 : 250);
+}
+tick();
+</script>
+</body>
+</html>

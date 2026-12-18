@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overlays & texts · SC Telemetry Bridge</title>
+<style>
+:root { --bg:#0f1318; --panel:#171d24; --line:#2a333d; --text:#dde3ea; --dim:#8b97a4; --ok:#3fb27f; --warn:#d9a43b; --bad:#e0605a; --accent:#4c9be8; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+header { display:flex; align-items:center; gap:16px; padding:12px 20px; border-bottom:1px solid var(--line); }
+header h1 { font-size:16px; margin:0; font-weight:600; }
+header a { color:var(--accent); text-decoration:none; }
+main { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; padding:16px 20px; max-width:1500px; }
+@media (max-width:1000px) { main { grid-template-columns:1fr; } }
+section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+h3 { font-size:14px; margin:14px 0 6px; }
+.dim { color:var(--dim); }
+code, .mono, textarea { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
+input, button, textarea, select { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:4px 8px; }
+textarea { width:100%; min-height:70px; resize:vertical; font-size:12.5px; }
+input[type=number] { width:80px; }
+button { cursor:pointer; background:#222b35; } button:hover { border-color:var(--accent); }
+button.primary { border-color:var(--accent); } button.danger { border-color:var(--bad); }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+.row > label:first-child { min-width:96px; color:var(--dim); }
+.row input[type=text], .row input[type=search] { flex:1; min-width:140px; }
+table { width:100%; border-collapse:collapse; }
+th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--dim); font-weight:500; font-size:12px; }
+td.val { overflow-wrap:anywhere; max-width:260px; }
+#fields tr { cursor:pointer; } #fields tr:hover td { background:#1d252e; }
+.list > div { display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+.list .name { font-weight:600; min-width:110px; }
+.list code { flex:1; overflow-wrap:anywhere; color:var(--dim); }
+.preview { margin-top:10px; height:220px; border-radius:6px; border:1px solid var(--line); overflow:hidden;
+  background:conic-gradient(#2b3138 25%, #1f242a 0 50%, #2b3138 0 75%, #1f242a 0) 0 0/20px 20px; }
+.preview iframe { width:100%; height:100%; border:0; background:transparent; }
+.chips { display:flex; flex-wrap:wrap; gap:6px 12px; }
+.chips label { display:flex; gap:4px; align-items:center; }
+.err { color:var(--bad); }
+.result { padding:6px 10px; background:var(--bg); border-radius:5px; min-height:30px; white-space:pre-wrap; }
+.toast { position:fixed; bottom:16px; right:16px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 14px; opacity:0; transition:opacity .2s; pointer-events:none; }
+.toast.show { opacity:1; }
+.notice { border-left:3px solid var(--warn); padding:6px 10px; margin:8px 0; background:var(--bg); }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Overlays & texts</h1>
+  <a href="/">← Dashboard</a>
+</header>
+<p id="remote" class="notice" hidden style="margin:16px 20px">Open this page on the game PC (http://localhost) to edit overlays and texts.</p>
+<main id="app">
+  <div>
+    <section>
+      <h2>OBS overlays</h2>
+      <p class="dim">Add each one in OBS as a <b>Browser</b> source with the URL below (e.g. 800 × 200). Its background is transparent;
+        changes here show up in OBS within a second.</p>
+      <div id="overlays" class="list"></div>
+      <div class="row" style="margin-top:10px">
+        <select id="preset"></select><button id="add" class="primary">New overlay</button>
+      </div>
+      <div class="row dim">Address in URLs: <select id="addr"></select> Overlay key: <code id="okey"></code><button id="newKey" class="danger">New key</button></div>
+    </section>
+
+    <section id="editor" hidden style="margin-top:16px">
+      <h2>Edit overlay <span id="edName" class="mono"></span></h2>
+      <div class="row"><label>Name</label><input type="text" id="oName" placeholder="a-z, 0-9, - and _"></div>
+      <div class="row"><label>Kind</label><select id="oKind"><option value="text">Text: live data lines</option><option value="alerts">Alerts: pop-ups from events</option></select></div>
+      <div data-kind="text">
+        <div class="row"><label>Lines</label><span class="dim">One template per line; click a field on the right to insert it.</span></div>
+        <textarea id="oLines" class="tpl" rows="4"></textarea>
+        <div class="row"><label>Show only if</label><input type="text" id="oShowIf" class="tpl" placeholder="field path, e.g. vehicle.state (or !vehicle.state)"></div>
+      </div>
+      <div data-kind="alerts">
+        <div class="row"><label>Events</label><span class="dim">None ticked shows all.</span></div>
+        <div id="oEvents" class="chips"></div>
+        <div class="row"><label>Seconds</label><input type="number" id="oSeconds" min="1" max="600"></div>
+      </div>
+      <h3>Style</h3>
+      <div class="row"><label>Font</label><input type="text" id="sFont" placeholder="'Segoe UI', sans-serif"><label class="dim">Size</label><input type="number" id="sSize" min="8" max="400"></div>
+      <div class="row"><label>Text colour</label><input type="text" id="sColor" placeholder="#ffffff" style="max-width:130px"><label class="dim">Background</label><input type="text" id="sBg" placeholder="rgba(10,14,20,0.6) or transparent"></div>
+      <div class="row"><label>Align</label><select id="sAlign"><option>left</option><option>center</option><option>right</option></select>
+        <label class="dim">Padding</label><input type="number" id="sPad" min="0"><label class="dim">Corners</label><input type="number" id="sRadius" min="0">
+        <label><input type="checkbox" id="sShadow"> text shadow</label></div>
+      <div class="row"><label>Custom CSS</label><span class="dim">Optional. Targets: <code>#box</code>, <code>.line-1</code>, <code>.line-2</code>…, <code>.alert</code>, <code>.alert-qt_start</code>…</span></div>
+      <textarea id="sCss" rows="3" placeholder=".line-2 { font-size:.6em; opacity:.8 }"></textarea>
+      <div class="row"><button id="save" class="primary">Save</button><button id="cancel">Close</button><span id="saveMsg"></span></div>
+      <div class="preview"><iframe id="frame" title="Preview"></iframe></div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Fields</h2>
+      <p class="dim">Everything the game sends, with its current value. Click one to insert <code>{path}</code> into the box you were last typing in.</p>
+      <div class="row"><input type="search" id="fieldFilter" placeholder="Filter, e.g. fuel, location, health"><label class="dim"><input type="checkbox" id="setOnly" checked> with a value</label></div>
+      <div style="max-height:420px;overflow:auto"><table><thead><tr><th>Field</th><th>Now</th></tr></thead><tbody id="fields"></tbody></table></div>
+    </section>
+
+    <section style="margin-top:16px">
+      <h2>Template tester</h2>
+      <input type="text" id="tester" class="tpl" style="width:100%" value="{actor.state.player_name} is at {actor.state.location.hierarchy.-1.display_name|or:somewhere}">
+      <div id="testOut" class="result" style="margin-top:6px"></div>
+      <p class="dim">Placeholders: <code>{path|filter|filter:arg}</code>. Lists take an index (<code>.0</code>, <code>.-1</code> for the last) or <code>.*</code> for all.
+        Filters: <code>pretty</code> (enum → words), <code>pct</code> (0–1 or gauge → %), <code>num</code> (1,234), <code>round:1</code>, <code>dur</code> (seconds → 1m 5s),
+        <code>dist</code> (m → km), <code>onoff</code>, <code>upper</code>, <code>lower</code>, <code>join:sep</code>, <code>reverse</code>, <code>first</code>, <code>last</code>, <code>count</code>,
+        <code>or:text</code> (when missing).</p>
+    </section>
+
+    <section style="margin-top:16px">
+      <h2>Chat texts</h2>
+      <p class="dim">Plain-text replies for the bot at <code>/api/text/&lt;name&gt;</code>. A custom text with a built-in's name replaces it.</p>
+      <div id="texts" class="list"></div>
+      <h3>Add or change a custom text</h3>
+      <div class="row"><input type="text" id="tName" placeholder="name, e.g. cash" style="max-width:160px"><input type="text" id="tTpl" class="tpl" placeholder="{actor.state.uec_balance|num} aUEC"><button id="tSave" class="primary">Save</button></div>
+    </section>
+  </div>
+</main>
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const token = localStorage.getItem('token') || '';
+let cfg = null, local = false, editing = null, lastTpl = null, fields = [];
+
+const EVENTS = ['dead', 'downed', 'spawn', 'respawn', 'seat_enter', 'seat_leave', 'vehicle_enter', 'vehicle_exit', 'qt_start', 'qt_arrive',
+  'location', 'crimestat', 'contract_tracked', 'contract_objective', 'missile_warning', 'shields_down', 'game_state'];
+
+const PRESETS = {
+  location: { label: 'Location', o: { kind: 'text', lines: ['📍 {actor.state.location.hierarchy.-1.display_name|or:Unknown}', '{actor.state.location.hierarchy.*.display_name|reverse|join: · }'],
+    showIf: 'actor.state.location', style: { css: '.line-2 { font-size:.55em; opacity:.75 }' } } },
+  ship: { label: 'Ship status', o: { kind: 'text', lines: ['{vehicle.state.name}', '{vehicle.state.master_mode.mode|pretty} · Shields {vehicle.state.shields.level|pct|or:–} · Hull {vehicle.state.health|pct|or:–} · H₂ {vehicle.state.flight.instruments.hydrogen_fuel|pct}'],
+    showIf: 'vehicle.state', style: { css: '.line-2 { font-size:.6em; opacity:.8 }' } } },
+  quantum: { label: 'Quantum travel', o: { kind: 'text', lines: ['Quantum → {vehicle.state.quantum_travel.destination.display_name|or:?}', '{vehicle.state.quantum_travel.eta_seconds|dur} · {vehicle.state.quantum_travel.remaining_distance_m|dist}'],
+    showIf: 'vehicle.state.quantum_travel.eta_seconds', style: { css: '.line-2 { font-size:.6em; opacity:.8 }' } } },
+  flight: { label: 'Flight instruments', o: { kind: 'text', lines: ['{vehicle.state.flight.instruments.speed|round:0} m/s · {vehicle.state.flight.instruments.altitude|dist|or:space} · {vehicle.state.flight.instruments.heading|round:0}°'],
+    showIf: 'vehicle.state.flight.instruments', style: { font: 'Consolas, monospace' } } },
+  vitals: { label: 'Vitals', o: { kind: 'text', lines: ['❤ {actor.vitals.health|pct}   O₂ {actor.vitals.oxygen|pct}   🍔 {actor.vitals.hunger|pct}   💧 {actor.vitals.thirst|pct}'], showIf: 'actor.vitals' } },
+  wallet: { label: 'Wallet & CrimeStat', o: { kind: 'text', lines: ['{actor.state.uec_balance|num} aUEC · CrimeStat {actor.state.crime_stat}'], showIf: 'actor.state' } },
+  contract: { label: 'Tracked contract', o: { kind: 'text', lines: ['{actor.state.tracked_contract.details.title}', '{actor.state.tracked_contract.details.current_objective.text}'],
+    showIf: 'actor.state.tracked_contract.details', style: { css: '.line-2 { font-size:.65em; opacity:.85 }' } } },
+  alerts: { label: 'Event alerts', o: { kind: 'alerts', seconds: 6, events: ['dead', 'downed', 'qt_start', 'qt_arrive', 'location', 'crimestat', 'vehicle_enter', 'contract_objective', 'missile_warning', 'shields_down'],
+    style: { size: 32, shadow: true } } },
+  blank: { label: 'Blank text', o: { kind: 'text', lines: [''] } },
+};
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
+  return fetch(path, { ...opts, headers });
+}
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function copy(text) { navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => prompt('Copy this:', text)); }
+
+const host = () => ($('addr').value || location.hostname) + ':' + cfg.port;
+const obsUrl = name => 'http://' + host() + '/overlay/' + name + '?key=' + cfg.overlayKey;
+
+async function patch(body) {
+  const r = await api('/api/config', { method: 'PATCH', json: body });
+  if (!r.ok) throw new Error(await r.text());
+  cfg = await r.json();
+  return cfg;
+}
+
+function renderOverlays() {
+  const names = Object.keys(cfg.overlays || {}).sort();
+  $('okey').textContent = cfg.overlayKey;
+  $('overlays').replaceChildren(...(names.length ? names.map(n => {
+    const o = cfg.overlays[n];
+    const edit = el('button', { textContent: 'Edit', onclick: () => openEditor(n, o) });
+    const cp = el('button', { textContent: 'Copy URL', onclick: () => copy(obsUrl(n)) });
+    const del = el('button', { textContent: 'Delete', className: 'danger', onclick: async () => {
+      if (!confirm('Delete overlay ' + n + '?')) return;
+      await patch({ overlays: { [n]: null } }); if (editing === n) $('editor').hidden = true; renderOverlays();
+    } });
+    return el('div', {}, el('span', { className: 'name', textContent: n }), el('span', { className: 'dim', textContent: o.kind }), el('code', { textContent: obsUrl(n) }), cp, edit, del);
+  }) : [el('div', { className: 'dim', textContent: 'No overlays yet: pick a preset and press New overlay.' })]));
+}
+
+function openEditor(name, o) {
+  editing = name;
+  const s = o.style || {};
+  $('editor').hidden = false;
+  $('edName').textContent = name || '(new)';
+  $('oName').value = name || '';
+  $('oName').disabled = !!name;
+  $('oKind').value = o.kind || 'text';
+  $('oLines').value = (o.lines || []).join('\n');
+  $('oShowIf').value = o.showIf || '';
+  $('oSeconds').value = o.seconds || 6;
+  for (const c of $('oEvents').querySelectorAll('input')) c.checked = (o.events || []).includes(c.value);
+  $('sFont').value = s.font || ''; $('sSize').value = s.size || 28; $('sColor').value = s.color || '';
+  $('sBg').value = s.background ?? ''; $('sAlign').value = s.align || 'left';
+  $('sPad').value = s.padding ?? 12; $('sRadius').value = s.radius ?? 8; $('sShadow').checked = !!s.shadow; $('sCss').value = s.css || '';
+  $('saveMsg').textContent = '';
+  showKind();
+  $('frame').src = name ? '/overlay/' + name + '?demo=1' : 'about:blank';
+  $('editor').scrollIntoView({ behavior: 'smooth' });
+}
+
+function showKind() {
+  for (const d of document.querySelectorAll('[data-kind]')) d.hidden = d.dataset.kind !== $('oKind').value;
+}
+$('oKind').onchange = showKind;
+
+function editorValue() {
+  const o = { kind: $('oKind').value, style: {
+    font: $('sFont').value.trim(), size: +$('sSize').value || 0, color: $('sColor').value.trim(), align: $('sAlign').value,
+    padding: +$('sPad').value || 0, radius: +$('sRadius').value || 0, shadow: $('sShadow').checked, css: $('sCss').value } };
+  const bg = $('sBg').value.trim();
+  if (bg) o.style.background = bg;
+  if (o.kind === 'text') {
+    o.lines = $('oLines').value.split('\n');
+    while (o.lines.length > 1 && !o.lines[o.lines.length - 1].trim()) o.lines.pop();
+    o.showIf = $('oShowIf').value.trim();
+  } else {
+    o.events = [...$('oEvents').querySelectorAll('input:checked')].map(c => c.value);
+    o.seconds = +$('oSeconds').value || 6;
+  }
+  return o;
+}
+
+$('save').onclick = async () => {
+  const name = editing || $('oName').value.trim();
+  if (!name) { $('saveMsg').className = 'err'; $('saveMsg').textContent = 'Give it a name.'; return; }
+  if (!editing && cfg.overlays?.[name] && !confirm('Replace overlay ' + name + '?')) return;
+  try {
+    await patch({ overlays: { [name]: editorValue() } });
+    const isNew = editing !== name;
+    editing = name; $('oName').disabled = true; $('edName').textContent = name;
+    if (isNew) $('frame').src = '/overlay/' + name + '?demo=1';
+    $('saveMsg').className = 'dim'; $('saveMsg').textContent = 'Saved: OBS updates within a second.';
+    renderOverlays();
+  } catch (e) { $('saveMsg').className = 'err'; $('saveMsg').textContent = e.message; }
+};
+$('cancel').onclick = () => { $('editor').hidden = true; editing = null; $('frame').src = 'about:blank'; };
+
+$('add').onclick = () => {
+  const p = PRESETS[$('preset').value];
+  openEditor(null, structuredClone(p.o));
+  $('oName').value = $('preset').value;
+  $('oName').focus();
+};
+
+$('newKey').onclick = async () => {
+  if (!confirm('Make a new overlay key? Every OBS overlay URL has to be updated.')) return;
+  const r = await api('/api/config/overlay-key', { method: 'POST' });
+  if (r.ok) { cfg = await r.json(); renderOverlays(); }
+};
+
+// Fields
+document.addEventListener('focusin', e => { if (e.target.classList?.contains('tpl')) lastTpl = e.target; });
+
+function insert(path) {
+  const t = lastTpl || $('tester');
+  const text = t.id === 'oShowIf' ? path : '{' + path + '}';
+  if (t.id === 'oShowIf') t.value = text;
+  else {
+    const a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a;
+    t.value = t.value.slice(0, a) + text + t.value.slice(b);
+    t.selectionStart = t.selectionEnd = a + text.length;
+  }
+  t.focus();
+  t.dispatchEvent(new Event('input'));
+}
+
+async function loadFields() {
+  const r = await api('/api/fields');
+  if (r.ok) { fields = await r.json(); renderFields(); }
+}
+
+function renderFields() {
+  const q = $('fieldFilter').value.trim().toLowerCase(), setOnly = $('setOnly').checked;
+  const rows = fields.filter(f => (!setOnly || f.value) && (!q || f.path.toLowerCase().includes(q))).slice(0, 300).map(f =>
+    el('tr', { onclick: () => insert(f.path), title: f.type },
+      el('td', {}, el('span', { className: 'mono', textContent: f.path })),
+      el('td', { className: 'val', textContent: f.value || '' })));
+  $('fields').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colSpan: 2, className: 'dim', textContent: fields.length ? 'Nothing matches (untick "with a value" to see fields the game is not sending now).' : 'Not connected to the game.' }))]));
+}
+$('fieldFilter').oninput = $('setOnly').onchange = renderFields;
+
+// Template tester
+let testTimer;
+$('tester').oninput = () => { clearTimeout(testTimer); testTimer = setTimeout(runTest, 200); };
+async function runTest() {
+  const r = await api('/api/text?t=' + encodeURIComponent($('tester').value));
+  $('testOut').className = 'result' + (r.ok ? '' : ' err');
+  $('testOut').textContent = await r.text();
+}
+
+// Texts
+async function loadTexts() {
+  const r = await api('/api/texts');
+  if (!r.ok) return;
+  const list = await r.json();
+  $('texts').replaceChildren(...list.map(t => {
+    const url = 'http://' + host() + '/api/text/' + t.name;
+    const kids = [el('span', { className: 'name mono', textContent: t.name }), el('code', { textContent: t.text, title: t.template || 'built-in' }),
+      el('button', { textContent: 'Copy URL', onclick: () => copy(url) })];
+    if (t.custom && local) {
+      kids.push(el('button', { textContent: 'Edit', onclick: () => { $('tName').value = t.name; $('tTpl').value = t.template; $('tTpl').focus(); } }));
+      kids.push(el('button', { textContent: 'Delete', className: 'danger', onclick: async () => { await patch({ texts: { [t.name]: '' } }); loadTexts(); } }));
+    }
+    return el('div', {}, ...kids);
+  }));
+}
+
+$('tSave').onclick = async () => {
+  const name = $('tName').value.trim();
+  try { await patch({ texts: { [name]: $('tTpl').value } }); toast('Saved /api/text/' + name); $('tName').value = $('tTpl').value = ''; loadTexts(); }
+  catch (e) { toast(e.message); }
+};
+
+async function start() {
+  const r = await api('/api/config');
+  local = r.ok;
+  if (!local) {
+    $('remote').hidden = false; $('app').hidden = true;
+    return;
+  }
+  cfg = await r.json();
+  const saved = localStorage.getItem('addr');
+  $('addr').replaceChildren(...[...cfg.lanAddresses, 'localhost'].map(a => el('option', { value: a, textContent: a, selected: a === saved })));
+  $('addr').onchange = () => { localStorage.setItem('addr', $('addr').value); renderOverlays(); loadTexts(); };
+  $('preset').replaceChildren(...Object.entries(PRESETS).map(([k, p]) => el('option', { value: k, textContent: p.label })));
+  $('oEvents').replaceChildren(...EVENTS.map(e => el('label', {}, el('input', { type: 'checkbox', value: e }), e)));
+  renderOverlays();
+  loadFields(); loadTexts(); runTest();
+  setInterval(() => { if (!document.hidden) { loadFields(); loadTexts(); } }, 2000);
+  const want = new URLSearchParams(location.search).get('edit');
+  if (want && cfg.overlays?.[want]) openEditor(want, cfg.overlays[want]);
+}
+start();
+</script>
+</body>
+</html>
